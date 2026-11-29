@@ -17,6 +17,8 @@ main{padding:0 14px}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 label{display:block;font-size:13px;color:var(--mut);margin:10px 0 4px}
 input,select{width:100%;padding:12px;font-size:17px;border-radius:10px;border:1px solid var(--line);background:#000;color:var(--tx)}
+.srch{width:100%;padding:10px 12px;font-size:15px;border-radius:10px;border:1px solid var(--line);background:#000;color:var(--tx);margin:8px 0 0}
+.prow.hide{display:none}
 button{font-size:17px;border:0;border-radius:10px;padding:12px 16px;background:var(--gold);color:#000;font-weight:700;width:100%;margin-top:12px}
 button.sec{background:var(--line);color:var(--tx)}button.sm{width:auto;padding:6px 10px;font-size:14px;margin:0;background:var(--line);color:var(--red)}
 .row{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--line);gap:8px}
@@ -45,6 +47,10 @@ const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,5);
 const P=id=>D.products.find(p=>p.id===id);
 const pname=p=>p?('\u2068'+p.name+'\u2069'+(p.size?' \u00b7 \u2068'+p.size+'\u2069':'')):'؟';
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const matchP=(p,q)=>{q=String(q||'').trim().toLowerCase();return !q||((p.name+' '+(p.size||'')).toLowerCase().includes(q))};
+function optsHTML(pid,q){const arr=D.products.filter(p=>matchP(p,q)).sort((a,b)=>a.name.localeCompare(b.name,'ar'));const cur=(pid&&!arr.some(p=>p.id===pid))?P(pid):null;const out=cur?[cur].concat(arr):arr;return out.map(p=>`<option value="${p.id}" ${p.id===pid?'selected':''}>${esc(pname(p))} (${stock(p.id)})</option>`).join('')}
+function psrch(sid,q){const s=document.getElementById('sel-'+sid);if(!s)return;const cur=s.value;s.innerHTML=optsHTML(cur,q)}
+function filtRows(q){q=String(q||'').trim().toLowerCase();let c=0;document.querySelectorAll('.prow').forEach(r=>{const ok=!q||(r.getAttribute('data-s')||'').includes(q);r.classList.toggle('hide',!ok);if(ok)c++});const e=document.getElementById('nores');if(e)e.style.display=c?'none':'block'}
 function stock(id){let q=0;D.restocks.forEach(r=>r.pid===id&&(q+=n(r.q)));D.sales.forEach(s=>s.pid===id&&(q-=n(s.q)));D.losses.forEach(l=>l.pid===id&&(q-=n(l.q)));return q}
 function stats(from,to){
  const inR=d=>(!from||d>=from)&&(!to||d<=to);
@@ -81,12 +87,13 @@ home(){const[a,b]=rng();const s=stats(a,b);
 sales(){
  if(!D.products.length)return`<div class="card">ضيف منتجات الأول من تبويب المخزن.</div>`;
  const sorted=[...D.products].sort((a,b)=>a.name.localeCompare(b.name,'ar'));
- const lines=OL.map((l,i)=>`<div class="card" style="background:#000;margin-top:10px"><label>الصنف / الحجم</label><select onchange="olSel(${i},this.value)">${sorted.map(p=>`<option value="${p.id}" ${l.pid===p.id?'selected':''}>${esc(pname(p))} (${stock(p.id)})</option>`).join('')}</select>
+ const lines=OL.map((l,i)=>`<div class="card" style="background:#000;margin-top:10px"><label>الصنف / الحجم</label><input class="srch" placeholder="🔍 دور على صنف" oninput="psrch('o${i}',this.value)"><select id="sel-o${i}" onchange="olSel(${i},this.value)">${optsHTML(l.pid)}</select>
  <div class="grid"><div><label>الكمية</label><input type="number" inputmode="numeric" value="${l.q}" oninput="OL[${i}].q=this.value"></div><div><label>سعر البيع للقطعة</label><input type="number" inputmode="decimal" value="${l.price}" oninput="OL[${i}].price=this.value"></div></div>${OL.length>1?`<button class="sm" style="margin-top:8px" onclick="OL.splice(${i},1);render()">شيل الصنف</button>`:''}</div>`).join('');
  const groups={};const order=[];
  [...D.sales].reverse().forEach(s=>{const k=s.oid||s.id;if(!groups[k]){groups[k]=[];order.push(k)}groups[k].push(s)});
  const list=order.slice(0,40).map(k=>{const g=groups[k].slice().reverse();const tot=g.reduce((t,s)=>t+n(s.price)*n(s.q),0);const si=g.reduce((t,s)=>t+n(s.shipIn),0);const sc=g.reduce((t,s)=>t+n(s.shipCost),0);
-  return `<div class="row"><span>${esc(g[0].d)}${g[0].cust?' <span class=mut>'+esc(g[0].cust)+'</span>':''}${g.map(s=>'<br>'+esc(pname(P(s.pid)))+' × '+s.q+' <span class=mut>@ '+fm(s.price)+'</span>').join('')}${(si||sc)?'<br><span class=mut>شحن محصّل '+fm(si)+' | تكلفة شحن '+fm(sc)+'</span>':''}</span><span>${fm(tot)} <button class="sm" onclick="delOrder('${k}')">حذف</button></span></div>`}).join('')||'<div class="mut">مفيش مبيعات لسه</div>';
+  const pr=g.reduce((t,s)=>t+(n(s.price)-n(s.cost))*n(s.q),0)+si-sc;const unk=g.some(s=>uv(s.cost)===null);
+  return `<div class="row"><span>${esc(g[0].d)}${g[0].cust?' <span class=mut>'+esc(g[0].cust)+'</span>':''}${g.map(s=>'<br>'+esc(pname(P(s.pid)))+' × '+s.q+' <span class=mut>@ '+fm(s.price)+'</span>').join('')}${(si||sc)?'<br><span class=mut>شحن محصّل '+fm(si)+' | تكلفة شحن '+fm(sc)+'</span>':''}</span><span style="text-align:left;white-space:nowrap">${fm(tot)}<br><button class="sm" style="margin:4px 0" onclick="delOrder('${k}')">حذف</button><br><b class="${pr<0?'red':'grn'}" style="font-size:14px">ربح ${fm(pr)}${unk?' ⚠️':''}</b></span></div>`}).join('')||'<div class="mut">مفيش مبيعات لسه</div>';
  return `<div class="card"><b>طلب جديد</b><div class="mut">الطلب ممكن يكون فيه أكتر من صنف، أو أحجام مختلفة من نفس الصنف.</div>${lines}
  <button class="sec" onclick="OL.push({pid:D.products[0].id,q:'1',price:D.products[0].price});render()">+ صنف تاني في نفس الطلب</button>
  <label>اسم العميل (اختياري)</label><input value="${esc(OS.cust)}" oninput="OS.cust=this.value"><label>التاريخ</label><input type="date" value="${OS.d||today()}" oninput="OS.d=this.value">
@@ -95,19 +102,19 @@ stock(){
  const t=['list','add','multi','loss','new'];const nm={list:'الأرصدة',add:'توريد',multi:'شحنة',loss:'هوالك',new:'منتج جديد'};
  let h=`<div class="tabs">${t.map(x=>`<button class="${sub.stock===x?'on':''}" onclick="sub.stock='${x}';render()">${nm[x]}</button>`).join('')}</div>`;
  const opts=D.products.map(p=>`<option value="${p.id}">${esc(pname(p))}</option>`).join('');
- if(sub.stock==='list')h+=`<div class="card">${D.products.map(p=>{const q=stock(p.id);return`<div class="row"><span>${esc(pname(p))}<br><span class="mut">تكلفة ${p.cost===null||p.cost===undefined?'⚠️ مش معروفة':fm(p.cost)} | بيع ${fm(p.price)}</span></span><span><b class="${q<=n(p.min||3)?'low':''}">${q}</b> <button class="sm" style="color:var(--tx)" onclick="editSize('${p.id}')">الحجم</button> <button class="sm" onclick="delP('${p.id}')">حذف</button></span></div>`}).join('')||'<div class="mut">مفيش منتجات. اضغط "منتج جديد".</div>'}</div>`;
+ if(sub.stock==='list')h+=`<div class="card"><input class="srch" placeholder="🔍 دور على صنف بالاسم أو الحجم" oninput="filtRows(this.value)"><div id="nores" class="mut" style="display:none;padding-top:10px">مفيش نتائج</div>${D.products.map(p=>{const q=stock(p.id);return`<div class="row prow" data-s="${esc((p.name+' '+(p.size||'')).toLowerCase())}"><span>${esc(pname(p))}<br><span class="mut">تكلفة ${p.cost===null||p.cost===undefined?'⚠️ مش معروفة':fm(p.cost)} | بيع ${fm(p.price)}</span></span><span><b class="${q<=n(p.min||3)?'low':''}">${q}</b> <button class="sm" style="color:var(--tx)" onclick="editSize('${p.id}')">الحجم</button> <button class="sm" onclick="delP('${p.id}')">حذف</button></span></div>`}).join('')||'<div class="mut">مفيش منتجات. اضغط "منتج جديد".</div>'}</div>`;
  if(sub.stock==='new')h+=`<div class="card"><label>اسم المنتج</label><input id="pn"><label>الحجم (اختياري، مثلا 125 مل أو 220 مل)</label><input id="psz"><div class="grid"><div><label>سعر التكلفة (اتركه فاضي لو مش معروف)</label><input id="pc" type="number" inputmode="decimal"></div><div><label>سعر البيع</label><input id="pp" type="number" inputmode="decimal"></div></div><label>الكمية الحالية</label><input id="pq" type="number" inputmode="numeric" value="0"><label>تنبيه لما يقل عن</label><input id="pm" type="number" inputmode="numeric" value="3"><button onclick="addP()">حفظ المنتج</button></div>`;
- if(sub.stock==='add')h+=D.products.length?`<div class="card"><label>المنتج</label><select id="rp" onchange="fillR()">${opts}</select><div class="grid"><div><label>الكمية</label><input id="rq" type="number" inputmode="numeric"></div><div><label>تكلفة القطعة</label><input id="rc" type="number" inputmode="decimal"></div></div><label>التاريخ</label><input id="rd" type="date" value="${today()}"><button onclick="addR()">تسجيل التوريد</button></div>
+ if(sub.stock==='add')h+=D.products.length?`<div class="card"><label>المنتج</label><input class="srch" placeholder="🔍 دور على صنف" oninput="psrch('r',this.value)"><select id="sel-r" onchange="fillR()">${opts}</select><div class="grid"><div><label>الكمية</label><input id="rq" type="number" inputmode="numeric"></div><div><label>تكلفة القطعة</label><input id="rc" type="number" inputmode="decimal"></div></div><label>التاريخ</label><input id="rd" type="date" value="${today()}"><button onclick="addR()">تسجيل التوريد</button></div>
  <div class="card"><b>آخر التوريدات</b>${[...D.restocks].reverse().slice(0,20).map(r=>`<div class="row"><span>${esc(r.d)} ${esc(pname(P(r.pid)))}</span><span>+${r.q} <button class="sm" onclick="del('restocks','${r.id}')">حذف</button></span></div>`).join('')}</div>`:'<div class="card">ضيف منتج الأول.</div>';
 
  if(sub.stock==='multi')h+=D.products.length?`<div class="card"><b>توريدة شحنة (أكتر من نوع)</b><div class="mut">اكتب كل نوع وكميته وتكلفة القطعة، وبعدين مصاريف الشحنة كلها مرة واحدة. التطبيق يوزعها على القطع ويضيفها على تكلفة كل قطعة.</div><div class="priv">⚠️ فاتورة شحن المورد تتسجل في مكان واحد بس: هنا (توزيع على القطع) أو في تاب المصروفات، مش الاتنين، عشان متتحسبش مرتين في الربح.</div>
- ${ML.map((m,i)=>`<div class="card" style="background:#000;margin-top:10px"><select onchange="ML[${i}].pid=this.value">${D.products.map(p=>`<option value="${p.id}" ${m.pid===p.id?'selected':''}>${esc(pname(p))}</option>`).join('')}</select><div class="grid"><div><label>الكمية</label><input type="number" inputmode="numeric" value="${m.q}" oninput="ML[${i}].q=this.value"></div><div><label>تكلفة القطعة</label><input type="number" inputmode="decimal" value="${m.c}" oninput="ML[${i}].c=this.value"></div></div>${ML.length>1?`<button class="sm" style="margin-top:8px" onclick="ML.splice(${i},1);render()">شيل النوع</button>`:''}</div>`).join('')}
+ ${ML.map((m,i)=>`<div class="card" style="background:#000;margin-top:10px"><input class="srch" placeholder="🔍 دور على صنف" oninput="psrch('m${i}',this.value)"><select id="sel-m${i}" onchange="ML[${i}].pid=this.value">${optsHTML(m.pid)}</select><div class="grid"><div><label>الكمية</label><input type="number" inputmode="numeric" value="${m.q}" oninput="ML[${i}].q=this.value"></div><div><label>تكلفة القطعة</label><input type="number" inputmode="decimal" value="${m.c}" oninput="ML[${i}].c=this.value"></div></div>${ML.length>1?`<button class="sm" style="margin-top:8px" onclick="ML.splice(${i},1);render()">شيل النوع</button>`:''}</div>`).join('')}
  <button class="sec" onclick="ML.push({pid:D.products[0].id,q:'',c:''});render()">+ نوع تاني</button>
  <label>مصاريف الشحنة كلها</label><input id="mship" type="number" inputmode="decimal" value="${MS.ship}" oninput="MS.ship=this.value">
  <label>التوزيع على</label><select id="mmode" onchange="MS.mode=this.value"><option value="q" ${MS.mode==='q'?'selected':''}>عدد القطع</option><option value="v" ${MS.mode==='v'?'selected':''}>قيمة كل نوع</option></select>
  <label>التاريخ</label><input id="mdate" type="date" value="${today()}">
  <button onclick="addMulti()">تسجيل الشحنة</button></div>`:'<div class="card">ضيف منتج الأول.</div>';
- if(sub.stock==='loss')h+=D.products.length?`<div class="card"><label>المنتج</label><select id="lp">${opts}</select><label>الكمية</label><input id="lq" type="number" inputmode="numeric" value="1"><label>السبب</label><input id="lr" placeholder="كسر / تالف / عينة"><label>التاريخ</label><input id="ld" type="date" value="${today()}"><button onclick="addL()">تسجيل هالك</button></div>
+ if(sub.stock==='loss')h+=D.products.length?`<div class="card"><label>المنتج</label><input class="srch" placeholder="🔍 دور على صنف" oninput="psrch('l',this.value)"><select id="sel-l">${opts}</select><label>الكمية</label><input id="lq" type="number" inputmode="numeric" value="1"><label>السبب</label><input id="lr" placeholder="كسر / تالف / عينة"><label>التاريخ</label><input id="ld" type="date" value="${today()}"><button onclick="addL()">تسجيل هالك</button></div>
  <div class="card"><b>آخر الهوالك</b>${[...D.losses].reverse().slice(0,20).map(l=>`<div class="row"><span>${esc(l.d)} ${esc(pname(P(l.pid)))}<br><span class="mut">${esc(l.r)}</span></span><span>-${l.q} <button class="sm" onclick="del('losses','${l.id}')">حذف</button></span></div>`).join('')}</div>`:'<div class="card">ضيف منتج الأول.</div>';
  return h},
 exp(){
@@ -129,7 +136,7 @@ function addMulti(){const rows=ML.filter(m=>m.pid&&n(m.q)>0);if(!rows.length)ret
  if(!confirm('هيتسجل:\n'+msg+'\nتكمل؟'))return;
  out.forEach(o=>{D.restocks.push({id:uid(),d,pid:o.m.pid,q:n(o.m.q),cost:o.unit});const p=P(o.m.pid);if(o.unit!==null&&o.unit>0&&o.unit!==p.cost&&confirm('تحدّث تكلفة '+pname(p)+' إلى '+o.unit+'؟'))p.cost=o.unit});
  ML=[{pid:D.products[0].id,q:'',c:''}];MS.ship='';save();render()}
-function fillR(){const p=P($('#rp').value);if(p)$('#rc').value=p.cost??''}
+function fillR(){const p=P($('#sel-r').value);if(p)$('#rc').value=p.cost??''}
 function addOrder(){const rows=OL.filter(l=>l.pid&&n(l.q)>0);if(!rows.length)return alert('اكتب الكمية');
  const need={};rows.forEach(l=>need[l.pid]=(need[l.pid]||0)+n(l.q));
  for(const pid in need){if(need[pid]>stock(pid)&&!confirm('الكمية المطلوبة من '+pname(P(pid))+' ('+need[pid]+') أكبر من الرصيد ('+stock(pid)+'). تكمل؟'))return}
@@ -142,10 +149,10 @@ function addP(){const name=$('#pn').value.trim();if(!name)return alert('اكتب
  D.products.push({id,name,size:$('#psz').value.trim(),cost:uv($('#pc').value),price:n($('#pp').value),min:n($('#pm').value)});
  if(n($('#pq').value)>0)D.restocks.push({id:uid(),d:today(),pid:id,q:n($('#pq').value),cost:uv($('#pc').value)});
  sub.stock='list';save();render()}
-function addR(){const pid=$('#rp').value,q=n($('#rq').value);if(q<=0)return alert('اكتب الكمية');const c=uv($('#rc').value);
+function addR(){const pid=$('#sel-r').value,q=n($('#rq').value);if(q<=0)return alert('اكتب الكمية');const c=uv($('#rc').value);
  D.restocks.push({id:uid(),d:$('#rd').value||today(),pid,q,cost:c});
  const p=P(pid);if(c!==null&&c>0&&c!==p.cost&&confirm('تحدّث سعر تكلفة المنتج إلى '+c+'؟'))p.cost=c;save();render()}
-function addL(){const pid=$('#lp').value,q=n($('#lq').value);if(q<=0)return;D.losses.push({id:uid(),d:$('#ld').value||today(),pid,q,r:$('#lr').value,cost:uv(P(pid).cost)});save();render()}
+function addL(){const pid=$('#sel-l').value,q=n($('#lq').value);if(q<=0)return;D.losses.push({id:uid(),d:$('#ld').value||today(),pid,q,r:$('#lr').value,cost:uv(P(pid).cost)});save();render()}
 function addShip(){const nn=$('#shn').value.trim();if(!nn)return;D.ship.push({n:nn,p:n($('#shp').value)});save();render()}
 function del(k,id){if(!confirm('متأكد؟'))return;D[k]=D[k].filter(x=>x.id!==id);save();render()}
 function delP(id){if(!confirm('حذف المنتج وكل حركاته؟'))return;D.products=D.products.filter(p=>p.id!==id);['restocks','sales','losses'].forEach(k=>D[k]=D[k].filter(x=>x.pid!==id));save();render()}
