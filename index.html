@@ -61,15 +61,26 @@ function stats(from,to){
  D.expenses.filter(e=>inR(e.d)).forEach(e=>{exp+=n(e.amt)});
  return{rev,cogs,shipCost,shipIn,loss,cnt,unk,exp,profit:rev+shipIn-cogs-shipCost-loss-exp}
 }
-const tabs=[['home','الرئيسية','📊'],['sales','مبيعات','🛒'],['stock','المخزن','📦'],['exp','مصروفات','💸'],['more','المزيد','⚙️']];
+const tabs=[['home','الرئيسية','📊'],['sales','مبيعات','🛒'],['stock','المخزن','📦'],['exp','مصروفات','💸'],['rep','تقرير','📄'],['more','المزيد','⚙️']];
 let tab='home',sub={stock:'list',more:'ship'},range='month';
 function nav(){$('#nav').innerHTML=tabs.map(t=>`<a class="${tab===t[0]?'on':''}" onclick="go('${t[0]}')"><b>${t[2]}</b>${t[1]}</a>`).join('')}
 function go(t){tab=t;render();scrollTo(0,0)}
 function rng(){const t=today();if(range==='day')return[t,t];if(range==='month')return[t.slice(0,8)+'01',t];if(range==='year')return[t.slice(0,5)+'01-01',t];return[null,null]}
-function render(){if(ML[0]&&!ML[0].pid&&D.products.length)ML[0].pid=D.products[0].id;if(OL[0]&&!OL[0].pid&&D.products.length){OL[0].pid=D.products[0].id;OL[0].price=D.products[0].price}nav();$('#ttl').textContent={home:'ملخص الأرباح',sales:'المبيعات',stock:'المخزن',exp:'المصروفات العامة',more:'الشحن والنسخ الاحتياطي'}[tab];$('#app').innerHTML=V[tab]()}
+function render(){if(ML[0]&&!ML[0].pid&&D.products.length)ML[0].pid=D.products[0].id;if(OL[0]&&!OL[0].pid&&D.products.length){OL[0].pid=D.products[0].id;OL[0].price=D.products[0].price}nav();$('#ttl').textContent={home:'ملخص الأرباح',sales:'المبيعات',stock:'المخزن',exp:'المصروفات العامة',rep:'التقرير الشهري',more:'الشحن والنسخ الاحتياطي'}[tab];$('#app').innerHTML=V[tab]()}
 let ML=[{pid:null,q:'',c:''}],MS={ship:'',mode:'q'};
 let OL=[{pid:null,q:'1',price:''}],OS={cust:'',d:''};
 function olSel(i,id){OL[i].pid=id;OL[i].price=P(id).price;render()}
+
+const AR_M=['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
+const mLabel=k=>{const a=k.split('-').map(Number);return AR_M[a[1]-1]+' '+a[0]};
+const dLabel=d=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(d||''))return '';const a=String(d).split('-').map(Number);return a[2]+' '+AR_M[a[1]-1]};
+const tLabel=c=>c===1?'مرة':(c===2?'مرتين':(c<=10?c+' مرات':c+' مرة'));
+function monthsList(){const ds=[...D.sales,...D.restocks,...D.losses,...D.expenses].map(x=>x.d).filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d||'')).sort();
+ const last=today().slice(0,7);if(!ds.length)return[last];
+ const out=[];const a=ds[0].slice(0,7).split('-').map(Number);let y=a[0],m=a[1];
+ for(let i=0;i<360;i++){const k=y+'-'+String(m).padStart(2,'0');out.push(k);if(k>=last)break;m++;if(m>12){m=1;y++}}
+ return out.reverse()}
+let RM=null;
 const V={
 home(){const[a,b]=rng();const s=stats(a,b);
  const low=D.products.filter(p=>stock(p.id)<=n(p.min||3));
@@ -122,6 +133,49 @@ exp(){
  return `<div class="card"><div class="priv">⚠️ لو سجلت شحن المورد في "شحنة" (المخزن) متسجلوش هنا تاني. وسجله هنا بس لو عايز تخصمه كله دلوقتي من غير توزيع.</div><label>اسم المصروف</label><input id="en" placeholder="إعلانات / تغليف / مواصلات"><div class="grid"><div><label>المبلغ</label><input id="ea" type="number" inputmode="decimal"></div><div><label>التاريخ</label><input id="ed" type="date" value="${today()}"></div></div><label>ملاحظة (اختياري)</label><input id="eno"><button onclick="addE()">تسجيل المصروف</button></div>
  <div class="card"><div class="tabs">${[['day','اليوم'],['month','الشهر'],['year','السنة'],['all','الكل']].map(r=>`<button class="${range===r[0]?'on':''}" onclick="range='${r[0]}';render()">${r[1]}</button>`).join('')}</div><div class="row"><b>إجمالي المصروفات</b><b>${fm(tot)} ج</b></div>
  ${[...D.expenses].sort((x,y)=>y.d<x.d?-1:1).slice(0,60).map(e=>`<div class="row"><span>${esc(e.d)} ${esc(e.n)}${e.note?'<br><span class=mut>'+esc(e.note)+'</span>':''}</span><span>${fm(e.amt)} <button class="sm" onclick="del('expenses','${e.id}')">حذف</button></span></div>`).join('')||'<div class="mut">مفيش مصروفات لسه</div>'}</div>`},
+rep(){
+ const ms=monthsList();if(!RM||ms.indexOf(RM)<0)RM=ms[0];
+ const a=RM.split('-').map(Number),yy=a[0],mo=a[1];
+ const from=RM+'-01',to=RM+'-31',inR=d=>!!d&&d>=from&&d<=to;
+ const sl=D.sales.filter(x=>inR(x.d)),rs=D.restocks.filter(x=>inR(x.d)),ls=D.losses.filter(x=>inR(x.d)),es=D.expenses.filter(x=>inR(x.d));
+ const s=stats(from,to);
+ const dates=[...sl,...rs,...ls,...es].map(x=>x.d).sort();
+ const d0=dates[0],d1=dates[dates.length-1];
+ const per=!dates.length?'مفيش حركات الشهر ده':(d0===d1?'الفترة: '+dLabel(d0):'الفترة: من '+dLabel(d0)+' إلى '+dLabel(d1));
+ const orders=new Set(sl.map(x=>x.oid||x.id)).size;
+ const byP={};sl.forEach(x=>{const o=byP[x.pid]||(byP[x.pid]={q:0,rev:0,prof:0,un:false,ord:new Set()});o.q+=n(x.q);o.rev+=n(x.price)*n(x.q);o.prof+=(n(x.price)-n(x.cost))*n(x.q);o.ord.add(x.oid||x.id);if(uv(x.cost)===null)o.un=true});
+ const items=Object.keys(byP).map(k=>({pid:k,q:byP[k].q,rev:byP[k].rev,prof:byP[k].prof,un:byP[k].un,oc:byP[k].ord.size}));
+ const top=[...items].sort((x,y)=>y.q-x.q).slice(0,5);
+ const rsBy={};rs.forEach(r=>{const o=rsBy[r.pid]||(rsBy[r.pid]={t:0,q:0});o.t++;o.q+=n(r.q)});
+ const lsBy={};ls.forEach(l=>{const o=lsBy[l.pid]||(lsBy[l.pid]={q:0,v:0});o.q+=n(l.q);o.v+=n(l.cost)*n(l.q)});
+ const exBy={};es.forEach(e=>{const k=String(e.n||'من غير اسم');const o=exBy[k]||(exBy[k]={a:0,c:0});o.a+=n(e.amt);o.c++});
+ const empty=!D.sales.length&&!D.restocks.length&&!D.losses.length&&!D.expenses.length;
+ let h='<div class="card"><label style="margin-top:0">الشهر</label><select onchange="RM=this.value;render()">'+ms.map(k=>'<option value="'+k+'"'+(k===RM?' selected':'')+'>'+mLabel(k)+'</option>').join('')+'</select><div class="mut" style="margin-top:8px">'+per+'</div></div>';
+ if(empty)return h+'<div class="card">لسه مفيش بيانات. سجّل طلبات وتوريد وهوالك ومصروفات، والتقرير هيظهر هنا لوحده.</div>';
+ h+='<div class="card"><div class="mut">'+(s.unk?'صافي ربح مبدئي (فيه تكلفة ناقصة)':'صافي ربح الشهر')+'</div><div class="big '+(s.profit<0?'red':'grn')+'">'+fm(s.profit)+' ج</div><div class="mut">بعد خصم التكلفة والشحن والهوالك والمصروفات</div></div>';
+ h+='<div class="card"><b>المبيعات</b>'
+  +'<div class="row"><span>عدد الطلبات</span><b>'+fm(orders)+'</b></div>'
+  +'<div class="row"><span>عدد القطع المباعة</span><b>'+fm(s.cnt)+'</b></div>'
+  +'<div class="row"><span>إجمالي المبيعات</span><b>'+fm(s.rev)+' ج</b></div>'
+  +'<div class="row"><span>متوسط الطلب</span><b>'+fm(orders?s.rev/orders:0)+' ج</b></div>'
+  +(s.shipIn?'<div class="row"><span>شحن محصّل من العملاء</span><b>'+fm(s.shipIn)+' ج</b></div>':'')
+  +'<div class="row"><span>تكلفة البضاعة المباعة</span><b>- '+fm(s.cogs)+' ج</b></div>'
+  +(s.shipCost?'<div class="row"><span>مصاريف شحن</span><b>- '+fm(s.shipCost)+' ج</b></div>':'')+'</div>';
+ h+='<div class="card"><b>أكتر 5 أصناف مبيعاً</b>'+(top.length?top.map((o,i)=>{const r=rsBy[o.pid]||{t:0,q:0};
+  return '<div class="row"><span><b>'+(i+1)+'.</b> '+esc(pname(P(o.pid)))+'<br><span class="mut">'+fm(o.q)+' قطعة · '+fm(o.rev)+' ج · في '+fm(o.oc)+' طلب</span><br><span class="mut">توريد: '+(r.t?tLabel(r.t)+' ('+fm(r.q)+' قطعة)':'مفيش توريد الشهر ده')+'</span></span><span style="text-align:left;white-space:nowrap"><span class="mut">ربح</span><br><b class="'+(o.prof<0?'red':'grn')+'" style="font-size:14px">'+fm(o.prof)+(o.un?' ⚠️':'')+'</b></span></div>'}).join(''):'<div class="mut">مفيش مبيعات الشهر ده</div>')+'</div>';
+ h+='<div class="card"><b>تفصيل المبيعات بالأصناف</b>'+(items.length?[...items].sort((x,y)=>y.rev-x.rev).map(o=>'<div class="row"><span>'+esc(pname(P(o.pid)))+'<br><span class="mut">'+fm(o.q)+' قطعة · '+fm(o.oc)+' طلب</span></span><span style="text-align:left;white-space:nowrap">'+fm(o.rev)+' ج<br><span class="mut">ربح '+fm(o.prof)+(o.un?' ⚠️':'')+'</span></span></div>').join(''):'<div class="mut">مفيش</div>')+'</div>';
+ h+='<div class="card"><b>الهوالك</b>'
+  +'<div class="row"><span>عدد الحركات</span><b>'+fm(ls.length)+'</b></div>'
+  +'<div class="row"><span>عدد القطع</span><b>'+fm(ls.reduce((t,l)=>t+n(l.q),0))+'</b></div>'
+  +'<div class="row"><span>قيمة الهوالك</span><b class="red">'+fm(s.loss)+' ج</b></div>'
+  +Object.keys(lsBy).map(k=>'<div class="row"><span>'+esc(pname(P(k)))+'</span><span style="text-align:left">'+fm(lsBy[k].q)+' قطعة<br><span class="mut">'+fm(lsBy[k].v)+' ج</span></span></div>').join('')
+  +(ls.length?'<div class="mut" style="margin-top:10px">التفاصيل</div>'+[...ls].sort((x,y)=>y.d<x.d?-1:1).slice(0,40).map(l=>'<div class="row"><span>'+dLabel(l.d)+' · '+esc(pname(P(l.pid)))+(l.r?'<br><span class="mut">'+esc(l.r)+'</span>':'')+'</span><span class="red">'+fm(l.q)+' قطعة</span></div>').join(''):'<div class="mut">مفيش هوالك الشهر ده</div>')+'</div>';
+ h+='<div class="card"><b>المصروفات</b>'
+  +'<div class="row"><span>الإجمالي</span><b class="red">'+fm(s.exp)+' ج</b></div>'
+  +Object.keys(exBy).map(k=>'<div class="row"><span>'+esc(k)+(exBy[k].c>1?' <span class="mut">('+fm(exBy[k].c)+' مرات)</span>':'')+'</span><b>'+fm(exBy[k].a)+' ج</b></div>').join('')
+  +(es.length?'<div class="mut" style="margin-top:10px">التفاصيل</div>'+[...es].sort((x,y)=>y.d<x.d?-1:1).slice(0,40).map(e=>'<div class="row"><span>'+dLabel(e.d)+' · '+esc(e.n)+(e.note?'<br><span class="mut">'+esc(e.note)+'</span>':'')+'</span><b>'+fm(e.amt)+'</b></div>').join(''):'<div class="mut">مفيش مصروفات الشهر ده</div>')+'</div>';
+ h+='<div class="card"><div class="mut">مصروفات عامة زي الإعلانات والتغليف داخلة في صافي ربح الشهر هنا. ربح كل طلب لوحده في تاب المبيعات مش بيخصمها.</div></div>';
+ return h},
 more(){return `<div class="card"><b>أسعار الشحن</b>${D.ship.map((s,i)=>`<div class="row"><span>${esc(s.n)}</span><span>${s.p} <button class="sm" onclick="D.ship.splice(${i},1);save();render()">حذف</button></span></div>`).join('')}
  <label>اسم المنطقة</label><input id="shn"><label>السعر</label><input id="shp" type="number" inputmode="decimal"><button onclick="addShip()">إضافة سعر شحن</button></div>
  <div class="card"><b>نسخة احتياطية</b><div class="priv">🔒 النسخة فيها كل اللي كتبته، حتى أسماء العملاء. احفظها كملف خاص (في تطبيق الملفات أو iCloud Drive) ومتبعتهاش في شات ولا لحد.</div><div class="mut">آخر نسخة: ${D.lastBackup?esc(D.lastBackup):'لسه ما اتعملتش'}</div><button onclick="exp()">حفظ نسخة احتياطية (ملف)</button><label>استرجاع من ملف</label><input id="imp" type="file" accept=".json,application/json" onchange="imp(this)"></div></div>`}
